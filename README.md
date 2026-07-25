@@ -2,28 +2,29 @@
 
 A modular, automated red team framework built from scratch in Python — using raw sockets and raw HTTP instead of wrapping existing tools like Nmap or SQLMap. Built to understand offensive security tooling at the protocol level, not just to use it.
 
-> ⚠️ **Authorized testing only.** This tool is built and tested exclusively against systems I own or have explicit permission to test: DVWA, Metasploitable, and `scanme.nmap.org`.
+> ⚠️ **Authorized testing only.** This tool is built and tested exclusively against systems I own or have explicit permission to test: DVWA, Metasploitable, OWASP Juice Shop, and `scanme.nmap.org`.
 
 ## Why raw sockets?
 
 Most student pentest projects wrap Nmap, SQLMap, or Metasploit behind a CLI. PhantomStrike doesn't — the scanner, recon engine, and vulnerability detector are built directly on Python's socket and `requests` libraries. The point isn't to outperform mature tools; it's to demonstrate real understanding of what those tools are doing underneath: TCP handshakes, HTTP request construction, banner parsing, timeout/RST behavior, boolean-based confirmation logic, and so on.
 
 ## Pipeline
-Recon → Port Scanner → Vulnerability Detector → Payload Generator → Report Generator
+Recon → Endpoint Discovery → Port Scanner → Vulnerability Detector → Payload Generator → Report Generator
 
 Each phase is a standalone module that can also run independently via the CLI.
 
 ## Status
 
-| Phase | Module              | Status         |
-|-------|----------------------|----------------|
-| 0     | Foundation            | ✅ Done |
-| 1     | Recon Engine           | ✅ Done |
-| 2     | Port Scanner           | ✅ Done |
-| 3     | Vulnerability Detector | ✅ Done |
-| 4     | Payload Generator      | ⬜ Not started |
-| 5     | Report Generator       | ⬜ Not started |
-| 6     | Integration & polish   | ⬜ Not started |
+| Phase | Module                  | Status         |
+|-------|--------------------------|----------------|
+| 0     | Foundation                | ✅ Done |
+| 1     | Recon Engine               | ✅ Done |
+| 2     | Port Scanner               | ✅ Done |
+| 3     | Vulnerability Detector     | ✅ Done |
+| 3.5   | Endpoint Discovery         | ✅ Done (see limitations below) |
+| 4     | Payload Generator          | ⬜ Not started |
+| 5     | Report Generator           | ⬜ Not started |
+| 6     | Integration & polish       | ⬜ Not started |
 
 ## Phase 1 — Recon Engine
 
@@ -47,20 +48,35 @@ Rule-based only (no AI) — the AI-assisted false-positive triage layer original
 
 **Core design principle: a finding is only marked `confirmed: true` if it's backed by real, verifiable evidence — not pattern-matching alone.** Every finding includes a `verification_method` field documenting exactly how it was confirmed:
 
-- **SQL Injection** — three independent checks, each looking for a different kind of proof:
+- **SQL Injection** — four independent checks, each looking for a different kind of proof:
   - `boolean_diff` — sends a TRUE/FALSE payload pair, confirms only if the response bodies genuinely diverge (not just "payload appears in response")
   - `time_based` — measures response time against a `SLEEP(5)` payload vs. baseline, catching blind SQLi with no visible output difference
   - `error_signature` — matches known DB error strings in the response (lower-confidence signal; proves the input reached the query unsanitized, not necessarily that it's exploitable)
+  - `auth_bypass_status_diff` — comment-truncation payloads (`' or 1=1--`) that delete a downstream check (like a password comparison) entirely, rather than just satisfying a boolean condition. These are *designed* to look like a normal successful response, so `boolean_diff`/`error_signature` can't catch them — confirmed instead via an HTTP status-code flip (401→200) against a known-bad baseline. Added after real testing against OWASP Juice Shop's login endpoint showed the generic boolean-tautology payloads (`1' OR '1'='1`) genuinely don't work there — the injected `OR` clause still leaves the password-hash comparison in place, so only a comment-based payload that truncates the query bypasses it. This is a good example of the payload-coverage-gap lesson repeated throughout this project: a detector's payload list is always narrower than the real attack surface, and testing against a second, differently-shaped target is what surfaces that.
 - **Reflected XSS** — confirms only if a payload containing a fresh per-run random token comes back **unescaped and verbatim** in the response. This rules out the classic false-positive trap of "the payload string shows up somewhere" (e.g. inside an error message) counting as a hit.
 - **Local File Inclusion** — confirms via actual content-pattern matching against real `/etc/passwd` output (`root:.*:0:0:`), not "response changed" or "status 200" — both of which are unreliable signals on their own.
 - **Default credential check** (bonus) — attempts a short list of common credential pairs against a login form using a persistent `requests.Session()`, scraping any CSRF token present on the login page fresh before each attempt. Confirms success via the genuine *absence* of the target's known login-failure string from the response, not status code alone (login pages frequently return 200 on both success and failure).
 
+### Config-driven, multi-endpoint targeting (TargetProfile)
+
+Everything above originally only worked against one manually-specified `--target`/`--param` at a time — tuned specifically to DVWA's shape (query-string GET, `Submit=Submit`, one param per CLI call). A `TargetProfile` (JSON file, see `profiles/dvwa_example.json` / `profiles/juiceshop_example.json`) describes a whole engagement instead: multiple endpoints, each with its own method (GET/POST), body type (query-string or JSON), the params to test, baseline values for every other field so the request stays well-formed, and an `auth` block (login flow, CSRF handling, failure string, or just a static cookie).
+
+```bash
+python3 main.py vuln --profile profiles/dvwa_example.json
+```
+
+`VulnDetector` loops every param on every endpoint in the profile automatically — no more one `--param` call per field. `noise_patterns` (regexes for session tokens, per-request nonces, etc.) get stripped before `boolean_diff` comparisons, since a page with a per-request token embedded in it would otherwise show a byte-count diff on *every* request pair regardless of whether a payload did anything. `check_default_creds()` pulls field names, CSRF handling, and the failure string from `profile.auth` instead of DVWA's hardcoded field names, so it generalizes to a login form shaped completely differently. The legacy single `--target`/`--param` CLI mode is unchanged and still works exactly as before.
+
+**Validated against two genuinely differently-shaped real targets, not just DVWA**: DVWA (query-string GET, cookie auth, no structured 401/200 semantics) and OWASP Juice Shop (JSON POST body, real REST-style auth-failure status codes). This is what actually surfaced the `auth_bypass_status_diff` gap above — DVWA's shape never exercised it.
+
 ### Real engineering problems found and fixed during testing
 
-Two of these came from testing against a real target rather than assuming request behavior would "just work":
+Several of these came from testing against a real target rather than assuming request behavior would "just work":
 
-- **Form submission requires more than the payload param.** DVWA's SQLi page silently no-ops without a `Submit=Submit` parameter alongside the injected field — confirmed by comparing raw `curl` requests with and without it. Added `extra_params` support to the detector so any static form fields (submit buttons, hidden tokens) can be passed alongside the payload.
+- **Form submission requires more than the payload param.** DVWA's SQLi page silently no-ops without a `Submit=Submit` parameter alongside the injected field — confirmed by comparing raw `curl` requests with and without it. Added `extra_params`/`extra_static_params` support so any static form fields (submit buttons, hidden tokens) can be passed alongside the payload.
 - **Multi-cookie targets need a raw cookie header, not a single session ID.** DVWA gates content behind *two* cookies (`PHPSESSID` and `security`), so a dict keyed to one cookie name silently fails authentication. Switched `--cookie` to accept a raw `Cookie:` header string copied straight from devtools instead.
+- **Generic boolean-tautology SQLi payloads don't cover comment-truncation bypasses.** See `auth_bypass_status_diff` above — found via real Juice Shop testing, not assumed.
+- **CSRF-protected POST forms can produce unreliable `boolean_diff` results.** `check_default_creds()` correctly re-scrapes a fresh CSRF token before every login attempt; the generic `detect_sqli`/`detect_xss`/`detect_lfi` path does not — it reuses whatever static token value was baked into the profile. On a single-use-token form, sending a TRUE payload and then a FALSE payload back-to-back can burn the token on the first request and get the second one rejected by the CSRF check itself, producing a genuine, *reproducible* byte-count difference that has nothing to do with SQL injection. **Confirmed during testing**: DVWA's `login.php` reported `confirmed: true` boolean-based SQLi on both `username` and `password` with an identical ~50-byte diff across separate runs — too consistent to be random page noise, and not corroborated by any actual login bypass when checked manually. Treat any `boolean_diff` finding on a CSRF-protected form as needing manual verification before trusting it. A proper fix — re-scraping a fresh token before each request in `_send()` when a profile defines one — is scoped but not yet built (tracked as backlog).
 
 ### Security-level evasion testing (DVWA low / medium / high)
 
@@ -76,6 +92,31 @@ Ran all three core detectors against DVWA at each security tier to see what surv
 
 **Lesson worth calling out:** none of DVWA's XSS or LFI filters were defeated by a clever encoding trick — they were defeated by the filter's *scope* being narrower than the actual attack surface (blacklisting one tag, or one traversal pattern, while leaving an equally valid alternate route completely uncovered). This matters more for the detector's design than any single bypass: real-world WAFs and input filters fail the same way far more often than they fail to a sophisticated payload.
 
+## Phase 3.5 — Endpoint Discovery
+
+Every profile above (`dvwa_example.json`, `juiceshop_example.json`) was originally written by hand — manually finding each vulnerable endpoint, reading its form/param shape, and encoding it into JSON. `EndpointCrawler` automates that first step:
+
+```bash
+python3 main.py discover --target "http://127.0.0.1/dvwa/" --cookie "PHPSESSID=xxx; security=low" --output profiles/dvwa_discovered.json
+```
+
+- **BFS crawl** of same-domain pages (depth/page-count capped, rate-limited)
+- **Form parsing** via BeautifulSoup, classifying every field automatically: real text/email/password inputs become `test_params`, submit buttons become `extra_static_params`, hidden/CSRF-looking fields and checked checkboxes become `default_params`-only (present on every request, never injected into)
+- **Query-string param extraction** from crawled links
+- Emits a profile in the exact `TargetProfile` schema `VulnDetector` already consumes — **verified end to end**: a mock site with a query-param SQLi link, a CSRF-protected login form, and an XSS form buried on a nested page was crawled, classified, and fed straight into `vuln --profile` with zero manual JSON edits.
+- **Tested against real, authenticated DVWA**: a single `discover` run surfaced **18 testable endpoints** automatically (`sqli`, `sqli_blind`, `xss_r`, `xss_s`, `xss_d`, `csp`, `javascript`, `open_redirect`, `cryptography`, `login.php`, and more) with correct nested paths — a task that previously took several manual profile-writing passes.
+
+### What it does NOT do (real limitations, not hidden ones)
+
+- **No JavaScript execution.** This is a `requests` + BeautifulSoup crawler, not a headless browser. Anything rendered client-side or loaded via AJAX/fetch after page load (SPA content — e.g. parts of Juice Shop's Angular frontend) is invisible to it. Real coverage of that needs Selenium/Playwright, a much heavier dependency — tracked as backlog, not built here, same "flag it, don't fake it" pattern as raw SYN scanning.
+- **`auth` beyond a static cookie is still manual.** Discovery carries the `--cookie` used to crawl into the generated profile's `auth.cookie` field, so an authenticated crawl stays authenticated when handed to `vuln` — but it has no way to infer your actual login flow. `login_url`, `field_map`, `csrf_token` regex, and `failure_string` for `check_default_creds()` still need to be written by hand.
+- **Session lifetime matters more as scan scope grows.** A 3-endpoint hand-written profile finishes fast enough to never hit a session timeout; an 18-endpoint auto-discovered profile takes meaningfully longer (each SQLi check alone runs 15+ requests per param, including a 5-second time-based payload), so a short-lived session can expire mid-scan even if it was valid when discovery started. Worth verifying a session is genuinely authenticated (a direct `curl` returning `200`, not a `302` redirect to a login page) immediately before a long scan, not just before discovery.
+- **Inherits the CSRF-reuse limitation** described in Phase 3 above — a discovered profile bakes in whatever token value was present at crawl time, same as a hand-written one.
+
+### Known bug fixed during testing
+
+`urljoin()` treats the last path segment of a URL without a trailing slash as a filename, not a directory — `urljoin('http://host/dvwa', 'login.php')` silently drops `dvwa` entirely, producing `http://host/login.php`. This corrupted every discovered endpoint's URL when `--target` was passed without a trailing slash. Fixed by normalizing any URL used as a join-base to end in `/` unless its last segment genuinely looks like a file (contains a `.`). Confirmed via a mock site reproducing DVWA's exact path shape before and after the fix.
+
 ## Usage
 
 ```bash
@@ -88,11 +129,18 @@ python3 main.py recon --target example.com --dorks
 # Port scan
 python3 main.py scan --target 192.168.1.10 --ports 1-1000
 
-# Vulnerability scan (SQLi + XSS + LFI against a single param)
+# Auto-discover endpoints and generate a profile
+python3 main.py discover --target "http://localhost/dvwa/" --cookie "PHPSESSID=xxx; security=low" --output profiles/dvwa_discovered.json
+
+# Vulnerability scan against every endpoint/param in a profile
+python3 main.py vuln --profile profiles/dvwa_discovered.json
+
+# Vulnerability scan against a single param (legacy mode, still fully supported)
 python3 main.py vuln --target "http://localhost/dvwa/vulnerabilities/sqli/" --param id \
   --cookie "PHPSESSID=xxx; security=low" --extra-params "Submit=Submit"
 
-# Default credential check against a login page
+# Default credential check -- profile-driven or legacy
+python3 main.py vuln --profile profiles/dvwa_example.json --check-creds
 python3 main.py vuln --target "http://localhost/dvwa/login.php" --param unused --check-creds
 
 # Payload generation (Phase 4, not yet implemented)
@@ -126,13 +174,15 @@ export ANTHROPIC_API_KEY="your_key_here"   # enables AI-assisted reporting (Phas
 PhantomStrike/
 ├── main.py                     # CLI entry point (argparse)
 ├── phantomstrike/
-│   ├── core/                   # config, banner
+│   ├── core/                   # config, banner, TargetProfile
 │   ├── recon/                  # Phase 1 - ReconEngine
+│   ├── discovery/               # Phase 3.5 - EndpointCrawler
 │   ├── scanner/                # Phase 2 - PortScanner
 │   ├── vuln/                   # Phase 3 - VulnDetector
 │   ├── payload/                # Phase 4 - PayloadGenerator
 │   ├── report/                 # Phase 5 - ReportGenerator
 │   └── utils/                  # shared logger
+├── profiles/                   # TargetProfile JSON files (hand-written or discovered)
 ├── data/wordlists/
 ├── output/                     # JSON results and PDF reports (gitignored)
 └── learning_exercises/         # raw socket fundamentals exercises

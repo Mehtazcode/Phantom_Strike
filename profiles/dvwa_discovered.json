@@ -1,0 +1,262 @@
+{
+  "target": "http://127.0.0.1/dvwa/",
+  "rate_limit_ms": 100,
+  "auth": {
+    "cookie": "PHPSESSID=f6a9dd8b7c1035214f4ddce254ac7d9d; security=low"
+  },
+  "endpoints": [
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/fi/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "page"
+      ],
+      "default_params": {
+        "page": "include.php"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/instructions.php",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "doc"
+      ],
+      "default_params": {
+        "doc": "readme"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/brute/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "username",
+        "password"
+      ],
+      "default_params": {
+        "username": "test",
+        "password": "test"
+      },
+      "extra_static_params": {
+        "Login": "Login"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/exec/",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "ip"
+      ],
+      "default_params": {
+        "ip": "test"
+      },
+      "extra_static_params": {
+        "Submit": "Submit"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/csrf/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "password_new",
+        "password_conf"
+      ],
+      "default_params": {
+        "password_new": "test",
+        "password_conf": "test"
+      },
+      "extra_static_params": {
+        "Change": "Change"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/captcha/",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "password_new",
+        "password_conf"
+      ],
+      "default_params": {
+        "step": "1",
+        "password_new": "test",
+        "password_conf": "test"
+      },
+      "extra_static_params": {
+        "Change": "Change"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/sqli/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "id"
+      ],
+      "default_params": {
+        "id": "test"
+      },
+      "extra_static_params": {
+        "Submit": "Submit"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/sqli_blind/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "id"
+      ],
+      "default_params": {
+        "id": "test"
+      },
+      "extra_static_params": {
+        "Submit": "Submit"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/xss_d/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "default"
+      ],
+      "default_params": {
+        "default": "test"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/xss_r/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "name"
+      ],
+      "default_params": {
+        "name": "test"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/xss_s/",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "txtName",
+        "mtxMessage"
+      ],
+      "default_params": {
+        "txtName": "test",
+        "mtxMessage": "test"
+      },
+      "extra_static_params": {
+        "btnSign": "Sign Guestbook",
+        "btnClear": "Clear Guestbook"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/csp/",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "include"
+      ],
+      "default_params": {
+        "include": "test"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/javascript/",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "phrase"
+      ],
+      "default_params": {
+        "token": "",
+        "phrase": "ChangeMe"
+      },
+      "extra_static_params": {
+        "send": "Submit"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/open_redirect/source/low.php",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "redirect"
+      ],
+      "default_params": {
+        "redirect": "info.php?id=1"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/cryptography/index.php",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "message"
+      ],
+      "default_params": {
+        "message": "test",
+        "direction": "encode"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/cryptography/index.php",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "password"
+      ],
+      "default_params": {
+        "password": "test"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/security.php",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "security"
+      ],
+      "default_params": {
+        "security": "LowMediumHighImpossible",
+        "user_token": "60927770530bc504c649bbe0abcb5ce9"
+      },
+      "extra_static_params": {
+        "seclev_submit": "Submit"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/login.php",
+      "method": "POST",
+      "body_type": "query",
+      "test_params": [
+        "username",
+        "password"
+      ],
+      "default_params": {
+        "username": "test",
+        "password": "test",
+        "user_token": "c8c93923d9f5cd3477423b525352cffb"
+      },
+      "extra_static_params": {
+        "Login": "Login"
+      }
+    }
+  ],
+  "noise_patterns": []
+}

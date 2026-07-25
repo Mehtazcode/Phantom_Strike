@@ -1,0 +1,46 @@
+{
+  "target": "http://127.0.0.1/dvwa/",
+  "rate_limit_ms": 100,
+  "auth": {},
+  "endpoints": [
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/fi/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "page"
+      ],
+      "default_params": {
+        "page": "include.php"
+      },
+      "extra_static_params": {}
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/sqli/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "id"
+      ],
+      "default_params": {
+        "id": "test"
+      },
+      "extra_static_params": {
+        "Submit": "Submit"
+      }
+    },
+    {
+      "url": "http://127.0.0.1/dvwa/vulnerabilities/xss_r/",
+      "method": "GET",
+      "body_type": "query",
+      "test_params": [
+        "name"
+      ],
+      "default_params": {
+        "name": "test"
+      },
+      "extra_static_params": {}
+    }
+  ],
+  "noise_patterns": []
+}

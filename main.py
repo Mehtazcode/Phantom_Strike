@@ -22,6 +22,54 @@ from phantomstrike.core.banner import show_banner
 from phantomstrike.utils import logger
 
 
+def cmd_discover(args):
+    from phantomstrike.discovery.endpoint_crawler import EndpointCrawler
+    import json
+    import os
+
+    crawler = EndpointCrawler(
+        args.target,
+        cookie=args.cookie,
+        max_depth=args.depth,
+        max_pages=args.max_pages,
+        rate_limit_ms=args.rate_limit_ms,
+    )
+    crawler.crawl()
+    profile = crawler.build_profile()
+
+    if not profile["endpoints"]:
+        logger.warning(
+            "No testable endpoints found -- if the target is a JS-heavy "
+            "SPA (React/Angular/Vue), this crawler can't see anything "
+            "loaded via client-side fetch/AJAX; a manually-written "
+            "profile is still the way to cover those."
+        )
+        return
+
+    output_path = args.output or f"profiles/discovered_{urlparse_netloc(args.target)}.json"
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    with open(output_path, "w") as f:
+        json.dump(profile, f, indent=2)
+
+    logger.success(
+        f"Discovered {len(profile['endpoints'])} testable endpoint(s), "
+        f"profile saved to {output_path}"
+    )
+    logger.info(
+        "Review the profile before running it -- especially 'auth' "
+        "(left empty; discovery can't infer your login flow) and any "
+        "fields the classifier may have guessed wrong on."
+    )
+    logger.info(f"Next: python3 main.py vuln --profile {output_path}")
+
+
+def urlparse_netloc(url: str) -> str:
+    """Small helper so cmd_discover can build a sane default output filename."""
+    from urllib.parse import urlparse
+    netloc = urlparse(url).netloc or url
+    return netloc.replace(":", "_").replace(".", "_")
+
+
 def cmd_recon(args):
     from phantomstrike.recon.recon_engine import ReconEngine
     engine = ReconEngine(args.target)
@@ -124,6 +172,16 @@ def build_parser():
         description="PhantomStrike — Modular Automated Red Team Framework",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # discover
+    p_discover = subparsers.add_parser("discover", help="Crawl a target and auto-generate a vuln-scan profile JSON")
+    p_discover.add_argument("--target", required=True, help="Base URL to crawl, e.g. http://127.0.0.1/dvwa")
+    p_discover.add_argument("--cookie", default=None, help="Raw cookie header string, e.g. \"PHPSESSID=xxx; security=low\" -- needed to crawl pages behind login")
+    p_discover.add_argument("--depth", type=int, default=2, help="Max crawl depth from --target (default: 2)")
+    p_discover.add_argument("--max-pages", type=int, default=50, help="Max total pages to fetch, safety cap (default: 50)")
+    p_discover.add_argument("--rate-limit-ms", type=int, default=100, help="Delay between requests in ms (default: 100)")
+    p_discover.add_argument("--output", default=None, help="Output profile path (default: profiles/discovered_<host>.json)")
+    p_discover.set_defaults(func=cmd_discover)
 
     # recon
     p_recon = subparsers.add_parser("recon", help="Run recon module against a target domain")
