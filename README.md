@@ -129,13 +129,13 @@ Every language was tested against a real listener, not just checked for correct-
 
 ```
 +------------+-----------------------------------+-------------------------------------------------+
-| Language | Target | Result |
+| Language   |            Target                 |                     Result                      |
 +------------+-----------------------------------+-------------------------------------------------+
-| bash | localhost | confirmed -- live shell caught |
-| python | localhost | confirmed -- live shell caught |
-| php | Metasploitable 2 (host-only net) | confirmed -- live shell caught |
-| perl | Metasploitable 2 (host-only net) | confirmed -- live shell caught |
-| powershell | -- | syntax-verified only, no Windows target in lab |
+| bash       | localhost                         | confirmed -- live shell caught                  |
+| python     | localhost                         | confirmed -- live shell caught                  |
+| php        | Metasploitable 2 (host-only net)  | confirmed -- live shell caught                  |
+| perl       | Metasploitable 2 (host-only net)  | confirmed -- live shell caught                  |
+| powershell | --                                | syntax-verified only, no Windows target in lab  |
 +------------+-----------------------------------+-------------------------------------------------+
 ```
 
