@@ -67,18 +67,26 @@ class PayloadGenerator:
 
         return templates[language]
 
-    def encode_base64(self, payload: str) -> str:
+    def encode_base64(self, payload: str, language: str = None) -> str:
         """
-        TODO (Week 21):
-        Base64-encode a payload string. Useful for payloads delivered
-        through contexts with character restrictions, or for
-        PowerShell's -EncodedCommand flag specifically (which actually
-        requires UTF-16LE encoding before base64 — worth researching
-        why PowerShell does this differently from everything else).
+        Base64-encode a payload string.
+
+        Language-aware because PowerShell's -EncodedCommand flag does
+        NOT expect plain UTF-8-then-base64 like every other context
+        here. PowerShell's internal string type is UTF-16LE (a .NET-ism
+        -- .NET strings are natively UTF-16), so -EncodedCommand decodes
+        the base64 back into UTF-16LE and interprets it as such. Feed it
+        UTF-8-encoded bytes instead and every other byte gets misread as
+        part of a 2-byte character -- the command silently garbles.
+
+        Every other language (bash/python/php/perl) just gets pasted or
+        piped as a normal string, so plain UTF-8 is correct for those --
+        only powershell needs the UTF-16LE detour.
         """
-        # This one's simple enough that the actual implementation is
-        # given to you — focus your learning time on Week 19-20 instead.
-        encoded_bytes = base64.b64encode(payload.encode("utf-8"))
+        if language == "powershell":
+            encoded_bytes = base64.b64encode(payload.encode("utf-16-le"))
+        else:
+            encoded_bytes = base64.b64encode(payload.encode("utf-8"))
         return encoded_bytes.decode("utf-8")
 
     def url_encode(self, payload: str) -> str:
@@ -97,7 +105,7 @@ class PayloadGenerator:
         payload = self.generate_reverse_shell(language)
 
         if encode == "base64":
-            payload = self.encode_base64(payload)
+            payload = self.encode_base64(payload, language)
         elif encode == "url":
             payload = self.url_encode(payload)
 
