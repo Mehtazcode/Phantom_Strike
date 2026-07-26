@@ -155,9 +155,19 @@ def cmd_vuln(args):
 
 def cmd_payload(args):
     from phantomstrike.payload.payload_gen import PayloadGenerator
+    import os
     generator = PayloadGenerator(args.lhost, args.lport)
     payload = generator.generate(args.lang, encode=args.encode)
-    print(payload)
+
+    if args.output:
+        # Explicit path given -- write exactly there, no auto-naming.
+        out_path = args.output
+        with open(out_path, "w") as f:
+            f.write(payload)
+        logger.success(f"Payload saved to {out_path}")
+    else:
+        # No path given -- unchanged legacy behavior, print to stdout.
+        print(payload)
 
 
 def cmd_report(args):
@@ -212,6 +222,7 @@ def build_parser():
     p_payload.add_argument("--lport", required=True, type=int, help="Attacker listener port")
     p_payload.add_argument("--lang", required=True, choices=["bash", "python", "powershell", "php", "perl"])
     p_payload.add_argument("--encode", default=None, choices=["base64", "url"])
+    p_payload.add_argument("--output", default=None, help="Save payload to this file path instead of printing to stdout")
     p_payload.set_defaults(func=cmd_payload)
 
     # report
