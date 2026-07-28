@@ -66,8 +66,22 @@ SQLI_BOOLEAN_PAIRS = [
     ("1 OR 1=1", "1 OR 1=2"),
 ]
 
-SQLI_SLEEP_PAYLOAD = "1' OR SLEEP(5)-- -"
+# Switched from OR to AND -- confirmed via real testing that DVWA's
+# `WHERE user_id = '$id'` gets scanned row-by-row, and OR SLEEP(N)
+# evaluates the SLEEP() on every row it checks (not once total), so a
+# 5-row users table turned a "5 second" sleep into ~20-25s actual delay
+# -- long enough to blow past HTTP_REQUEST_TIMEOUT and get treated as a
+# request failure/timeout that could be mistaken for a hit. AND SLEEP(N)
+# only fires when user_id actually matches, so it evaluates once.
+# Confirmed via curl: OR SLEEP(1) -> ~4s (row multiplication), vs
+# AND SLEEP(5) -> ~4.57s (single clean evaluation).
+SQLI_SLEEP_PAYLOAD = "1' AND SLEEP(5)-- -"
 SQLI_TIME_DELAY_SECONDS = 5
+# Upper bound on the detection window. Anything past this is treated as
+# inconclusive rather than confirmed -- a genuinely slow/hung request
+# (e.g. hitting HTTP_REQUEST_TIMEOUT) should never be indistinguishable
+# from a real single SLEEP(N) delay just because both took "a while".
+SQLI_TIME_UPPER_BOUND_SECONDS = SQLI_TIME_DELAY_SECONDS + 3
 
 # Comment-based auth-bypass payloads -- a DIFFERENT mechanism from
 # SQLI_BOOLEAN_PAIRS above, discovered as a real gap during Juice Shop
@@ -395,7 +409,7 @@ class VulnDetector:
 
             if (sleep_resp is not None
                     and baseline_elapsed < 2.0
-                    and sleep_elapsed > (SQLI_TIME_DELAY_SECONDS - 1)):
+                    and (SQLI_TIME_DELAY_SECONDS - 1) < sleep_elapsed < SQLI_TIME_UPPER_BOUND_SECONDS):
                 evidence = (
                     f"baseline={baseline_elapsed:.2f}s, "
                     f"SLEEP({SQLI_TIME_DELAY_SECONDS}) payload={sleep_elapsed:.2f}s"
@@ -405,6 +419,21 @@ class VulnDetector:
                     True, "time_based",
                 ))
                 logger.finding("high", f"Time-based blind SQLi confirmed on '{param_name}' -- {evidence}")
+            elif (sleep_resp is not None
+                    and baseline_elapsed < 2.0
+                    and sleep_elapsed >= SQLI_TIME_UPPER_BOUND_SECONDS):
+                # Elevated response time, but outside the expected single-
+                # delay window -- could be row-multiplication on a
+                # different payload shape, network jitter, unrelated
+                # server load, or the request timing out entirely. Not
+                # enough on its own to call this confirmed SQLi -- that
+                # would be exactly the kind of false-positive this
+                # project is built to avoid.
+                logger.warning(
+                    f"Elevated response time on '{param_name}' ({sleep_elapsed:.2f}s) "
+                    f"but outside expected single-delay window ({SQLI_TIME_DELAY_SECONDS-1}-"
+                    f"{SQLI_TIME_UPPER_BOUND_SECONDS}s) -- not confirming as time-based SQLi"
+                )
 
         # 3. Error-signature (secondary/lower-confidence signal)
         for payload in SQLI_PAYLOADS:
