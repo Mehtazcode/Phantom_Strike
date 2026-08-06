@@ -170,6 +170,26 @@ def cmd_payload(args):
         print(payload)
 
 
+def cmd_evade(args):
+    from phantomstrike.vuln.waf_evasion import WAFEvasionTester
+
+    extra_params = {}
+    if args.extra_params:
+        # "Submit=Submit,foo=bar" -> {"Submit": "Submit", "foo": "bar"}
+        for pair in args.extra_params.split(","):
+            key, _, value = pair.partition("=")
+            extra_params[key.strip()] = value.strip()
+
+    tester = WAFEvasionTester(
+        args.target,
+        args.param,
+        session_cookie=args.cookie,
+        extra_params=extra_params,
+        rate_limit_ms=args.rate_limit_ms,
+    )
+    tester.run()
+
+
 def cmd_report(args):
     from phantomstrike.report.report_gen import ReportGenerator
     generator = ReportGenerator(args.target)
@@ -224,6 +244,15 @@ def build_parser():
     p_payload.add_argument("--encode", default=None, choices=["base64", "url"])
     p_payload.add_argument("--output", default=None, help="Save payload to this file path instead of printing to stdout")
     p_payload.set_defaults(func=cmd_payload)
+
+    # evade
+    p_evade = subparsers.add_parser("evade", help="Test WAF-evasion variants of existing SQLi payloads against a single target/param")
+    p_evade.add_argument("--target", required=True, help="Full target URL, e.g. http://localhost/dvwa/vulnerabilities/sqli/")
+    p_evade.add_argument("--param", required=True, help="Parameter name to test, e.g. id")
+    p_evade.add_argument("--cookie", default=None, help="Raw cookie header string for authenticated testing, e.g. \"PHPSESSID=xxx; security=low\"")
+    p_evade.add_argument("--extra-params", default=None, help="Extra static form params as key=value,key2=value2 -- e.g. \"Submit=Submit\" for DVWA's SQLi page")
+    p_evade.add_argument("--rate-limit-ms", type=int, default=200, help="Delay between requests in ms (default: 200)")
+    p_evade.set_defaults(func=cmd_evade)
 
     # report
     p_report = subparsers.add_parser("report", help="Generate a PDF report from saved JSON results")
