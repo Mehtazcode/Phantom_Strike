@@ -27,6 +27,17 @@ class PortScanner:
         self.ports = ports if ports else COMMON_PORTS
         self.timeout = timeout
         self.results = []
+        # Resolved once in scan_range() before threading starts, then used
+        # by every scan_port() worker instead of re-resolving self.target
+        # per connection. connect_ex() triggers its own getaddrinfo() call
+        # internally on every invocation -- confirmed via live testing that
+        # 50 concurrent threads independently resolving the same hostname
+        # causes intermittent resolver contention (some lookups fail even
+        # though a serial call to the same hostname succeeds every time).
+        # None until scan_range() sets it; scan_port() falls back to
+        # self.target if still None (keeps direct scan_port() calls working
+        # for anyone testing that method in isolation).
+        self.resolved_ip = None
 
     def scan_port(self, port: int) -> dict:
         """
@@ -41,8 +52,9 @@ class PortScanner:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(BANNER_GRAB_TIMEOUT)
 
+        connect_target = self.resolved_ip if self.resolved_ip else self.target
         try:
-            err = sock.connect_ex((self.target, port))
+            err = sock.connect_ex((connect_target, port))
             result["status"] = "open" if err == 0 else "closed"
         except socket.timeout:
             result["status"] = "filtered"
@@ -121,7 +133,32 @@ class PortScanner:
         """
         Threaded scan across self.ports. Open ports get banner-grabbed
         and service-detected before being added to results.
+
+        Resolves self.target ONCE up front and fails fast with a single
+        clear error if it can't -- previously a bad hostname/broken
+        resolv.conf caused socket.gaierror to fire (and get logged)
+        once per port in the scan range, which on a 1-1000 port scan
+        meant ~1000 identical "Could not resolve target" lines instead
+        of one. Confirmed as a real issue during live testing against
+        scanme.nmap.org: 50 concurrent threads each calling
+        socket.gethostbyname() independently caused intermittent
+        resolver contention -- some threads' lookups failed even
+        though a serial call to the same hostname succeeded every
+        time. Resolving once outside the thread pool removes the
+        redundant concurrent lookups entirely, not just the noisy
+        per-port error logging.
         """
+        try:
+            self.resolved_ip = socket.gethostbyname(self.target)
+            logger.info(f"Resolved {self.target} -> {self.resolved_ip}")
+        except socket.gaierror:
+            logger.error(
+                f"Could not resolve target: {self.target} -- check "
+                f"/etc/resolv.conf or run `getent hosts {self.target}` "
+                f"to confirm system-level DNS resolution works before scanning"
+            )
+            return []
+
         results = []
         with ThreadPoolExecutor(max_workers=DEFAULT_THREAD_COUNT) as executor:
             futures = {executor.submit(self.scan_port, p): p for p in self.ports}
